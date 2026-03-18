@@ -9,7 +9,6 @@ from utils.ot_utils import OptimalTransport
 
 
 class FeedForward(nn.Module):
-    """通用前馈网络构件，便于在编码器/解码器/适配器中复用。"""
 
     def __init__(self, sizes, dropout):
         super().__init__()
@@ -27,7 +26,6 @@ class FeedForward(nn.Module):
 
 
 class Encoder(nn.Module):
-    """同时输出均值与对数方差的编码器。"""
 
     def __init__(self, input_dim, hidden_dims, latent_dim, dropout):
         super().__init__()
@@ -45,7 +43,6 @@ class Encoder(nn.Module):
 
 
 class Decoder(nn.Module):
-    """输出 mean+log-variance 的重构头。"""
 
     def __init__(self, input_dim, hidden_dims, gene_dim, dropout):
         super().__init__()
@@ -63,7 +60,6 @@ class Decoder(nn.Module):
 
 
 class ConditionAdaptor(nn.Module):
-    """将药物/剂量指纹压缩到条件潜在空间，包含GRU层处理序列特征。"""
 
     def __init__(self, input_dim, hidden_dims, cond_dim, dropout):
         super().__init__()
@@ -94,7 +90,6 @@ class ConditionAdaptor(nn.Module):
 
 
 class LatentCausalHead(nn.Module):
-    """潜在空间因果模块：学习DAG并与目标潜在对齐。"""
 
     def __init__(self, latent_dim, hidden_dim=64, ot_eps=0.1, ot_max_iter=100):
         super().__init__()
@@ -124,7 +119,6 @@ class LatentCausalHead(nn.Module):
 
 
 class LatentCausalModel(nn.Module):
-    """融合PGM与潜在因果图的主模型。"""
 
     def __init__(
         self,
