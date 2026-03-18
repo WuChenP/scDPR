@@ -16,7 +16,6 @@ from model_scDPR import LatentCausalModel
 
 
 class LatentCausalTrainer:
-    """管理潜在因果模型的训练/验证流程。"""
 
     def __init__(
         self,
@@ -54,7 +53,7 @@ class LatentCausalTrainer:
 
         self.recon_mode = reconstruction_loss.lower()
         if self.recon_mode not in {"gaussian", "mse"}:
-            raise ValueError("reconstruction_loss 仅支持 'gaussian' 或 'mse'")
+            raise ValueError("reconstruction_loss  'gaussian'  'mse'")
         self.gaussian_nll = nn.GaussianNLLLoss()
         self.best_val = float("inf")
         self.best_state = None
@@ -89,7 +88,7 @@ class LatentCausalTrainer:
                     f"R2: {val_metrics['r2_mean']:.4f} | "
                     f"PCC: {val_metrics['pcc']:.4f}"
                 )
-                # 保存最佳模型：基于 loss_total
+
                 if not torch.isinf(torch.tensor(val_metrics["loss_total"])) and val_metrics["loss_total"] < self.best_val:
                     self.best_val = val_metrics["loss_total"]
                     self.best_state = {
@@ -100,7 +99,7 @@ class LatentCausalTrainer:
                     }
                     torch.save(self.best_state, os.path.join(save_dir, "best_model.pt"))
 
-                # 早停判断：仅在 warmup_epochs 之后才启动，监控验证集 loss_total
+
                 if epoch >= self.warmup_epochs:
                     val_loss = val_metrics["loss_total"]
                     if val_loss < es_best_loss:
@@ -111,12 +110,12 @@ class LatentCausalTrainer:
                         print(
                             f"[EarlyStopping] loss_total 未改善 "
                             f"({es_counter}/{early_stop_patience})，"
-                            f"当前最优: {es_best_loss:.6f}"
+                            f"best: {es_best_loss:.6f}"
                         )
                         if es_counter >= early_stop_patience:
                             print(
-                                f"[EarlyStopping] 验证集 loss_total 连续 {early_stop_patience} 轮未下降，"
-                                f"在第 {epoch + 1} 轮提前停止训练。"
+                                f"[EarlyStopping] val loss_total  {early_stop_patience} ，"
+    
                             )
                             break
 
@@ -261,59 +260,7 @@ class LatentCausalTrainer:
         r2_var = r2_score(yt_v, yp_v)
         mse_val = mean_squared_error(target_np, pred)
 
-        # PCC 计算：按化合物分组计算，再取平均（与图中一致）
-        pcc = self._compute_pcc_by_compound(pred, target_np, control_np, cov_drug)
-
-        return {"r2_mean": r2_mean, "r2_var": r2_var, "mse": mse_val, "pcc": pcc}
-
-    def _compute_pcc_by_compound(self, pred, target_np, control_np, cov_drug=None):
-        """
-        按化合物分组计算 logFC 的 Pearson 相关系数，再对化合物取平均。
-        与图中的 "Pearson of log(FC) in compounds" 一致。
-        """
-        # 若无 cov_drug 信息，回退到旧方法
-        if cov_drug is None:
-            logfc_true = np.log(np.clip(target_np, 1e-6, None) / np.clip(control_np, 1e-6, None))
-            logfc_pred = np.log(np.clip(pred, 1e-6, None) / np.clip(control_np, 1e-6, None))
-            return pearsonr(logfc_true.mean(axis=0), logfc_pred.mean(axis=0))[0]
-
-        # 确保 cov_drug 是 numpy 数组
-        if isinstance(cov_drug, (list, tuple)):
-            cov_drug = np.array(cov_drug)
-        elif torch.is_tensor(cov_drug):
-            cov_drug = cov_drug.cpu().numpy()
-
-        unique_drugs = np.unique(cov_drug)
-        pcc_list = []
-
-        for drug in unique_drugs:
-            mask = cov_drug == drug
-            # 只保留该化合物下的样本
-            pred_drug = pred[mask]
-            target_drug = target_np[mask]
-            control_drug = control_np[mask]
-
-            # 对该化合物下的样本求均值，得到每个基因的 logFC
-            logfc_true = np.log(np.clip(target_drug, 1e-6, None) / np.clip(control_drug, 1e-6, None))
-            logfc_pred = np.log(np.clip(pred_drug, 1e-6, None) / np.clip(control_drug, 1e-6, None))
-
-            # 在样本维度(axis=0)上求均值，得到 n_genes 维向量
-            logfc_true_mean = logfc_true.mean(axis=0)
-            logfc_pred_mean = logfc_pred.mean(axis=0)
-
-            # 计算该化合物的 PCC
-            if len(unique_drugs) == 1:
-                # 只有一个化合物时直接返回
-                return pearsonr(logfc_true_mean, logfc_pred_mean)[0]
-
-            pcc_val = pearsonr(logfc_true_mean, logfc_pred_mean)[0]
-            if np.isfinite(pcc_val):
-                pcc_list.append(pcc_val)
-
-        if len(pcc_list) == 0:
-            return 0.0
-
-        return float(np.mean(pcc_list))
+        return {"r2_mean": r2_mean, "r2_var": r2_var, "mse": mse_val}
 
     @torch.no_grad()
     def export_counterfactuals(self, loader: DataLoader, save_path: str):
