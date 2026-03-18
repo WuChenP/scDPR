@@ -5,8 +5,6 @@ import json
 import os
 from pathlib import Path
 import rdkit.rdBase
-# 完全抑制RDKit的警告
-rdkit.rdBase.DisableLog('rdApp.warning')
 
 import numpy as np
 import scanpy as sc
@@ -28,11 +26,11 @@ def load_trainer_class():
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Train latent causal model with OT regularization")
-    parser.add_argument("--data_path", type=str, default="./data/sciplex_2.h5ad", help="路径: h5ad 文件")
-    parser.add_argument("--output_dir", type=str, default="./checkpoint/sciplex_split_0313", help="保存训练产物的目录")
-    parser.add_argument("--split_key", type=str, default="split_random", help="obs 中的划分列名")
-    parser.add_argument("--obs_key", type=str, default="cov_drug", help="Drug/剂量标签列，供Dataset使用")
-    parser.add_argument("--comb_num", type=int, default=1, help="组合药物数量（影响编码维度）")
+    parser.add_argument("--data_path", type=str, default="./data/sciplex.h5ad")
+    parser.add_argument("--output_dir", type=str, default="./checkpoint")
+    parser.add_argument("--split_key", type=str, default="split_random")
+    parser.add_argument("--obs_key", type=str, default="cov_drug")
+    parser.add_argument("--comb_num", type=int, default=1)
     parser.add_argument("--batch_size", type=int, default=512)
     parser.add_argument("--epochs", type=int, default=100)
     parser.add_argument("--warmup_epochs", type=int, default=5)
@@ -52,27 +50,8 @@ def parse_args():
     parser.add_argument("--lambda_cf", type=float, default=1.0)
     parser.add_argument("--recon_loss", type=str, default="gaussian", choices=["gaussian", "mse"])
     parser.add_argument("--grad_clip", type=float, default=None)
-    parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--export_counterfactuals", action="store_true")
     return parser.parse_args()
-
-
-def set_seed(seed: int):
-    torch.manual_seed(seed)
-    torch.cuda.manual_seed_all(seed)
-    np.random.seed(seed)
-    torch.backends.cudnn.deterministic = True
-    torch.backends.cudnn.benchmark = False
-
-
-def ensure_split_column(adata, split_key):
-    if split_key in adata.obs.columns:
-        return
-    rng = np.random.RandomState(42)
-    mask = rng.rand(adata.n_obs)
-    split = np.where(mask < 0.8, "train", "test")
-    adata.obs[split_key] = split
-    print(f"未找到 {split_key}，已随机生成 8:2 训练/验证划分。")
 
 
 def build_dataloader(adata, args, dtype):
@@ -96,26 +75,22 @@ def main():
     with open(os.path.join(args.output_dir, "config.json"), "w", encoding="utf-8") as fp:
         json.dump(vars(args), fp, indent=2, ensure_ascii=False)
 
-    print(f"加载数据: {args.data_path}")
+    print(f"{args.data_path}")
     adata = sc.read_h5ad(args.data_path)
 
-    # 查看并处理 scaffold_split 列
     if args.split_key in adata.obs.columns:
         unique_values = adata.obs[args.split_key].unique().tolist()
-        print(f"{args.split_key} 列的唯一值: {unique_values}")
+        print(f"{args.split_key} : {unique_values}")
 
-        # 转换为小写以匹配 train_valid_test 函数的预期
+
         adata.obs[args.split_key] = adata.obs[args.split_key].str.lower()
-        print(f"转换后的值: {adata.obs[args.split_key].unique().tolist()}")
+        print(f" {adata.obs[args.split_key].unique().tolist()}")
 
     ensure_split_column(adata, args.split_key)
 
     train_data, val_data, _ = train_valid_test(adata, split_key=args.split_key)
     train_dataset, train_loader = build_dataloader(train_data, args, "train")
     val_dataset, val_loader = build_dataloader(val_data, args, "test")
-
-    if train_dataset is None:
-        raise ValueError("训练集为空，请检查 split_key 设置。")
 
     gene_dim = adata.X.shape[1]
     condition_dim = train_dataset.encode_drug_doses.shape[1]
@@ -152,12 +127,7 @@ def main():
 
     save_dir = args.output_dir
     history = trainer.train(save_dir=save_dir)
-    print("训练完成，最佳验证损失：", trainer.best_val)
-
-    if args.export_counterfactuals and val_loader is not None:
-        cf_path = os.path.join(args.output_dir, "counterfactuals", "val_counterfactuals.npz")
-        trainer.export_counterfactuals(val_loader, cf_path)
-        print(f"反事实结果已保存至 {cf_path}")
+    print(, trainer.best_val)
 
 
 if __name__ == "__main__":
