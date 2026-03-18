@@ -9,10 +9,7 @@ from Trainer._utils import shuffle_adata
 
 
 def ensure_split_column(adata, split_key, control_col="control"):
-    """
-    若 split_key 列不存在，则按 control 列区分对照/处理细胞，
-    对处理细胞随机做 8:2 train/test 划分，对照细胞标记为 'control'。
-    """
+
     if split_key in adata.obs.columns:
         return
     rng = np.random.RandomState(42)
@@ -22,26 +19,9 @@ def ensure_split_column(adata, split_key, control_col="control"):
     r = rng.rand(len(treated_idx))
     split[treated_idx] = np.where(r < 0.8, "train", "test")
     adata.obs[split_key] = split
-    print(f"未找到 {split_key}，已按 '{control_col}' 列随机生成 8:2 训练/验证划分。")
-
 
 def split_by_control(adata, split_key, control_col="control"):
-    """
-    根据 control 列将数据集拆分为 train / valid 两个子集，
-    两个子集均包含所有对照细胞。
 
-    Parameters
-    ----------
-    adata : AnnData
-    split_key : str
-        obs 中存放 'train'/'test' 标签的列名。
-    control_col : str
-        obs 中标记对照细胞的列名（bool 或 0/1）。
-
-    Returns
-    -------
-    train_adata, valid_adata : AnnData or None
-    """
     shuffled = shuffle_adata(adata)
     ctrl_mask = shuffled.obs[control_col].astype(bool)
 
@@ -59,28 +39,6 @@ def split_by_control(adata, split_key, control_col="control"):
 
 
 class ControlColAnnDataset(Dataset):
-    """
-    基于 control 列的药物扰动数据集。
-
-    与 DrugDoseAnnDataset 的区别：
-    - 使用 obs[control_col]（bool/0-1）区分对照细胞与处理细胞，
-      而非依赖 dose == 0.0。
-    - __getitem__ 按细胞类型从对照细胞池随机抽样，
-      而非查找 paired_control_index。
-
-    Parameters
-    ----------
-    adata : AnnData
-        已包含对照细胞与处理细胞的子集（由 split_by_control 生成）。
-    dtype : str
-        'train' 或 'test'，仅用于日志打印。
-    obs_key : str
-        存放药物/剂量组合标签的 obs 列名（默认 'cov_drug'）。
-    comb_num : int
-        组合药物数量，影响 Drug_dose_encoder 的输出维度。
-    control_col : str
-        标记对照细胞的 obs 列名（默认 'control'）。
-    """
 
     def __init__(self, adata, dtype="train", obs_key="cov_drug",
                  comb_num=1, control_col="control"):
@@ -90,7 +48,6 @@ class ControlColAnnDataset(Dataset):
         if sparse.issparse(adata.X):
             import anndata as ad
             import copy
-            # uns 可能是普通 dict，使用 copy.deepcopy 而非 .copy(deep=True)
             dense_adata = ad.AnnData(
                 X=adata.X.toarray(),
                 obs=adata.obs.copy(deep=True),
@@ -109,7 +66,6 @@ class ControlColAnnDataset(Dataset):
         self.data = torch.tensor(self.drug_adata.X, dtype=torch.float32)
         self.ctrl_data = torch.tensor(self.ctrl_adata.X, dtype=torch.float32)
 
-        # 按细胞类型建立对照索引映射，供同类型随机采样
         ctrl_cell_types = self.ctrl_adata.obs["cell_type"].values
         self._ctrl_by_type: dict[str, list] = {}
         for i, ct in enumerate(ctrl_cell_types):
